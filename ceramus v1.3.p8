@@ -44,10 +44,18 @@ function _init()
         {{0,1},{0,2},{1,0},{1,1}}  -- s
     }
 
+    -- autoplay (modo demo): o jogo joga sozinho com os perfis do simulador
+    autoplay = false
+    ap_profile = "random"
+    ap_plan = nil
+    ap_wait = 0
+    ap_ended = false
+
     reset_game()
     music(0) -- inicia o pattern 00 da mれむsica em loop
 
     menuitem(1,"comprar tile",buy_piece_deck)
+    menuitem(2,"autoplay",ap_toggle)
 end
 
 -- prepara a partida
@@ -108,8 +116,9 @@ end
 -- tela inicial
 -- ==========================================
 function update_title()
-    if btnp(4) or btnp(5) then
+    if autoplay or btnp(4) or btnp(5) then
         reset_game()
+        if autoplay then ap_new_match() end
         game_state = state_game
     end
 end
@@ -173,6 +182,20 @@ function update_game()
     end
 
     if game_won or game_lost then
+        -- no autoplay: pausa dramatica e ja emenda a proxima partida
+        if autoplay then
+            if not ap_ended then
+                ap_ended = true
+                ap_wait = 90
+            end
+            ap_wait -= 1
+            if ap_wait <= 0 then
+                reset_game()
+                ap_new_match()
+                music(0)
+            end
+            return
+        end
         -- volta ao title sem re-registrar menuitem nem re-rodar setup
         if btnp(4) or btnp(5) then
             reset_game()
@@ -181,7 +204,13 @@ function update_game()
         end
         return
     end
-    
+
+    -- autoplay assume o controle no lugar da entrada do jogador
+    if autoplay then
+        ap_update()
+        return
+    end
+
     if #hand == 0 then return end
     
     local z_pressed = btn(4)
@@ -405,7 +434,12 @@ function draw_game()
         end
     end
 
-    camera(0, 0) 
+    camera(0, 0)
+
+    -- indica que o autoplay esta jogando e com qual perfil
+    if autoplay then
+        print("autoplay: "..ap_profile, 2, 122, 7)
+    end
 
     -- telas de vitoria/derrota
     if game_won then
@@ -620,6 +654,210 @@ function check_game_over()
         music(-1) -- para a mれむsica de fundo
         sfx(6) -- toca tristeza do game over
     end
+end
+
+-- ==========================================
+-- autoplay (modo demo)
+-- reproduz os perfis de bot do simulador (sim/driver.lua):
+--   random = encaixe legal aleatorio
+--   greedy = maximiza celulas corretas do modelo
+--   smart  = greedy + gestao do deck + lixeira corretiva
+-- um perfil e' sorteado a cada partida. ligar/desligar no
+-- menu de pausa (enter -> "autoplay").
+-- ==========================================
+ap_profiles = {"random","greedy","smart"}
+
+function ap_toggle()
+    autoplay = not autoplay
+    ap_plan = nil
+    trash_mode = false
+    if autoplay and game_state == state_game and not game_won and not game_lost then
+        ap_new_match()
+    end
+end
+
+function ap_new_match()
+    ap_profile = ap_profiles[flr(rnd(#ap_profiles))+1]
+    ap_plan = nil
+    ap_wait = 20
+    ap_ended = false
+end
+
+function ap_copy_shape(s)
+    local c = {}
+    for i=1,#s do add(c, {s[i][1], s[i][2]}) end
+    return c
+end
+
+function ap_fits(shape, ax, ay)
+    for i=1,#shape do
+        local nx = ax + shape[i][1]
+        local ny = ay + shape[i][2]
+        if nx > board_size or ny > board_size or #board[nx][ny] >= max_stack then
+            return false
+        end
+    end
+    return true
+end
+
+-- todas as jogadas de encaixe legais (peca x rotacao x ancora)
+function ap_moves()
+    local mv = {}
+    for h=1,#hand do
+        local s = hand[h].shape
+        for r=0,3 do
+            if r > 0 then s = rotate_shape(s) end
+            for x=1,board_size do
+                for y=1,board_size do
+                    if ap_fits(s, x, y) then
+                        add(mv, {h=h, shape=s, x=x, y=y})
+                    end
+                end
+            end
+        end
+    end
+    return mv
+end
+
+-- ganho liquido de celulas corretas do modelo se a jogada for feita
+function ap_gain(m)
+    local tiles = hand[m.h].tiles
+    local g = 0
+    for i=1,#m.shape do
+        local nx = m.x + m.shape[i][1]
+        local ny = m.y + m.shape[i][2]
+        local st = board[nx][ny]
+        local alvo = zone_to_tile[zones[nx][ny]]
+        local tinha = #st > 0 and st[#st] == alvo
+        local tera = tiles[i] == alvo
+        if tera and not tinha then g += 1 end
+        if tinha and not tera then g -= 1 end
+    end
+    return g
+end
+
+function ap_can_buy()
+    return score >= 1 and deck_count < deck_max
+end
+
+-- topo errado mais alto do tabuleiro (alvo da lixeira corretiva)
+function ap_worst_cell()
+    local best, bh = nil, 0
+    for x=1,board_size do
+        for y=1,board_size do
+            local st = board[x][y]
+            if #st > bh and st[#st] ~= zone_to_tile[zones[x][y]] then
+                best = {x=x, y=y}
+                bh = #st
+            end
+        end
+    end
+    return best
+end
+
+-- decide a proxima acao segundo o perfil (mesma logica do simulador)
+function ap_decide()
+    local mv = ap_moves()
+
+    if ap_profile == "random" then
+        if #mv > 0 then return {t="place", m=mv[flr(rnd(#mv))+1]} end
+        if ap_can_buy() then return {t="buy"} end
+        return nil
+    end
+
+    -- smart compra cedo para o deck nunca zerar
+    if ap_profile == "smart" and deck_count <= 2 and ap_can_buy() then
+        return {t="buy"}
+    end
+
+    if #mv > 0 then
+        local best, bg = {}, -99
+        for i=1,#mv do
+            local g = ap_gain(mv[i])
+            if g > bg then
+                bg = g
+                best = {mv[i]}
+            elseif g == bg then
+                add(best, mv[i])
+            end
+        end
+        -- smart: se nada melhora o modelo, apaga um topo errado
+        if ap_profile == "smart" and bg <= 0 and score >= 2 then
+            local c = ap_worst_cell()
+            if c then return {t="trash", x=c.x, y=c.y} end
+        end
+        return {t="place", m=best[flr(rnd(#best))+1]}
+    end
+
+    if ap_can_buy() then return {t="buy"} end
+    return nil
+end
+
+-- executa o plano com cursor animado (uma celula por passo)
+function ap_update()
+    if ap_wait > 0 then
+        ap_wait -= 1
+        return
+    end
+
+    if ap_plan == nil then
+        local a = ap_decide()
+        if a == nil then
+            -- sem acao (nao deveria ocorrer no v1.4: game over ja teria disparado)
+            ap_wait = 30
+            return
+        end
+        ap_plan = a
+        if a.t == "place" then
+            trash_mode = false
+            selected_idx = a.m.h
+            hand[a.m.h].shape = ap_copy_shape(a.m.shape)
+        elseif a.t == "trash" then
+            trash_mode = true
+        end
+        ap_wait = 8
+        return
+    end
+
+    local a = ap_plan
+
+    if a.t == "buy" then
+        buy_piece_deck()
+        ap_plan = nil
+        ap_wait = 24
+        return
+    end
+
+    local tx = a.t == "place" and a.m.x or a.x
+    local ty = a.t == "place" and a.m.y or a.y
+
+    if cx < tx then cx += 1
+    elseif cx > tx then cx -= 1
+    elseif cy < ty then cy += 1
+    elseif cy > ty then cy -= 1
+    else
+        -- chegou no alvo: executa a acao
+        if a.t == "place" then
+            place_piece(tx, ty)
+        else
+            local stack = board[tx][ty]
+            if #stack > 0 and score >= 1 then
+                -- mesmo efeito da lixeira manual de update_game
+                score -= 1
+                deli(stack, #stack)
+                shake_amount = 3
+                sfx(3)
+                spawn_particles(ui.board.x + (tx-1)*ui.board.gap, ui.board.y + (ty-1)*ui.board.gap)
+                check_win_condition()
+                check_game_over()
+            end
+            trash_mode = false
+        end
+        ap_plan = nil
+        ap_wait = 20
+        return
+    end
+    ap_wait = 3 -- velocidade do cursor
 end
 
 -- mantive esta funれせれこo caso vocれち queira usれく-la em sprites normais futuramente

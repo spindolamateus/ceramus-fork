@@ -133,6 +133,31 @@ const scenarios = [
       assert(game_won == false, 'score alto nao pode mais vencer')
     `,
   },
+  {
+    name: 'autoplay joga partidas inteiras e emenda as proximas (frame a frame)',
+    lua: `
+      srand(12345)
+      autoplay = true
+      game_state = state_title
+      local ended = 0
+      local was_over = false
+      local perfis = {}
+      for f = 1, 120000 do
+        _update()
+        assert(game_state == state_game or f < 3, 'autoplay deveria iniciar sozinho do title')
+        local over = game_won or game_lost
+        if over and not was_over then
+          ended = ended + 1
+          perfis[ap_profile] = true
+        end
+        was_over = over
+      end
+      assert(ended >= 3, 'esperava >=3 partidas concluidas, veio '..ended)
+      local n = 0
+      for _ in pairs(perfis) do n = n + 1 end
+      assert(n >= 2, 'esperava sortear perfis variados, veio '..n)
+    `,
+  },
 ]
 
 let failures = 0

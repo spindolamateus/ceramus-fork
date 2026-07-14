@@ -77,6 +77,16 @@ Infra para simular partidas em massa rodando o **código Lua real do cartucho**
 (VM Lua 5.4 via wasmoon + shim da API do PICO-8 + bots em Lua), com saída
 JSONL determinística por seed. Uso e detalhes em `sim/README.md`.
 
+### Novo: autoplay (modo demo)
+
+O jogo joga sozinho reproduzindo os perfis de bot do simulador
+(`random`/`greedy`/`smart`) com cursor animado — um perfil sorteado por
+partida, indicado no rodapé, emendando partidas em sequência (attract mode).
+Liga/desliga no menu de pausa (ENTER → "autoplay"); desligar devolve o
+controle ao jogador. A lógica de decisão espelha `sim/driver.lua`, e o modo
+é coberto por teste headless que dirige `_update()` por 120 mil frames
+(`sim/test.mjs`).
+
 ## v1.3
 
 Versão original deste repositório (commit inicial): vitória por score ≥ 50,

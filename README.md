@@ -28,6 +28,16 @@ Não há vitória por pontos.
 1. **Travou** — nenhuma peça da mão encaixa no tabuleiro, em nenhuma rotação; ou
 2. **Deck zerou** — acabaram as peças da reserva.
 
+## Autoplay (modo demo)
+
+O jogo pode jogar sozinho, reproduzindo os mesmos perfis de bot usados na
+simulação (`random`, `greedy`, `smart`) — um perfil é sorteado a cada partida
+e aparece no rodapé da tela. Ao fim de cada partida, o autoplay emenda a
+próxima automaticamente.
+
+Para ligar/desligar: **menu de pausa (ENTER) → "autoplay"**, no title ou
+durante uma partida. Desligar devolve o controle ao jogador na hora.
+
 ## Estrutura do repositório
 
 | caminho | conteúdo |
