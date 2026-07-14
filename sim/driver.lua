@@ -6,6 +6,24 @@
 local TURN_LIMIT = 2000
 local SAMPLE_MOVES_EVERY = 500 -- 1 a cada N seeds guarda o log jogada a jogada
 
+-- regras experimentais de derrota (setadas pelo harness de experimentos):
+--   exp_rules = {
+--     piece_budget    = N, -- derrota ao colocar a N-esima peca sem vencer
+--     buy_price_every = K, -- preco da compra sobe 1 a cada K compras
+--     deck_decay_every= K, -- o deck perde 1 peca a cada K turnos ("mare")
+--   }
+-- nil = regras oficiais do cartucho, sem alteracao.
+exp_rules = nil
+
+local cur_st = nil -- stats da partida em andamento (para regras experimentais)
+
+local function exp_buy_price()
+  if exp_rules and exp_rules.buy_price_every and cur_st then
+    return 1 + math.floor(cur_st.n_buys / exp_rules.buy_price_every)
+  end
+  return 1
+end
+
 -- utilidades puras -----------------------------------------------------------
 
 local function copy_shape(s)
@@ -92,7 +110,7 @@ local function move_gain(m)
 end
 
 local function can_buy()
-  if score < 1 then return false end
+  if score < exp_buy_price() then return false end
   if deck_max ~= nil and deck_count >= deck_max then return false end
   return true
 end
@@ -270,6 +288,7 @@ function run_match(seed, policy)
     softlock = false,
   }
   if sample then st.moves = {} end
+  cur_st = st
 
   while (not game_won) and (not game_lost) and st.turns < TURN_LIMIT do
     st.turns = st.turns + 1
@@ -296,14 +315,35 @@ function run_match(seed, policy)
       st.tiles_placed = st.tiles_placed + #m.shape
       do_place(m)
       st.n_places = st.n_places + 1
+      -- experimento: orcamento de pecas (derrota ao estourar sem vencer)
+      if exp_rules and exp_rules.piece_budget
+         and st.n_places >= exp_rules.piece_budget
+         and not game_won and not game_lost then
+        game_lost = true
+        st.budget_out = true
+      end
     elseif a.t == 'buy' then
+      -- experimento: inflacao da compra (preco > 1 cobra a diferenca aqui;
+      -- buy_piece_deck cobra o 1 restante)
+      local price = exp_buy_price()
+      if price > 1 then score = score - (price - 1) end
       buy_piece_deck()
       st.n_buys = st.n_buys + 1
-      st.points_spent = st.points_spent + 1
+      st.points_spent = st.points_spent + price
     else
       do_trash(a.c.x, a.c.y)
       st.n_trashes = st.n_trashes + 1
       st.points_spent = st.points_spent + 1
+    end
+
+    -- experimento: mare no deck (perde 1 peca a cada K turnos)
+    if exp_rules and exp_rules.deck_decay_every
+       and st.turns % exp_rules.deck_decay_every == 0
+       and not game_won and not game_lost then
+      deck_count = deck_count - 1
+      if deck_count < 0 then deck_count = 0 end
+      st.decayed = (st.decayed or 0) + 1
+      check_game_over()
     end
 
     if score < st.min_score then st.min_score = score end
@@ -331,7 +371,9 @@ function run_match(seed, policy)
     st.outcome = 'win'
     st.moves_to_win = st.turns
   elseif game_lost then
-    if deck_max ~= nil then
+    if st.budget_out then
+      st.outcome = 'gameover_budget'
+    elseif deck_max ~= nil then
       if deck_count <= 0 then st.outcome = 'gameover_deck' else st.outcome = 'gameover_stuck' end
     else
       st.outcome = 'gameover_empty'
