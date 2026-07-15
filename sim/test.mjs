@@ -134,6 +134,99 @@ const scenarios = [
     `,
   },
   {
+    name: 'modelo: 9 zonas tetromino conexas de 4 celulas cobrindo o tabuleiro',
+    lua: `
+      srand(31) reset_game()
+      local count = {}
+      for x = 1, board_size do
+        for y = 1, board_size do
+          local zi = zone_grid[x][y]
+          assert(zi >= 1 and zi <= zone_count, 'zona invalida')
+          count[zi] = (count[zi] or 0) + 1
+          assert(zones[x][y] == zone_color[zi], 'cor da celula difere da zona')
+        end
+      end
+      for zi = 1, zone_count do
+        assert(count[zi] == 4, 'zona '..zi..' nao tem 4 celulas')
+      end
+      -- conexidade de cada zona (flood a partir da primeira celula)
+      local dirs = {{-1,0},{1,0},{0,-1},{0,1}}
+      for zi = 1, zone_count do
+        local cells = zone_cells[zi]
+        local mark = {}
+        local stack = { cells[1] }
+        mark[cells[1][1] * 16 + cells[1][2]] = true
+        local reached = 1
+        while #stack > 0 do
+          local c = table.remove(stack)
+          for d = 1, 4 do
+            local nx, ny = c[1] + dirs[d][1], c[2] + dirs[d][2]
+            if nx >= 1 and nx <= board_size and ny >= 1 and ny <= board_size
+               and zone_grid[nx][ny] == zi and not mark[nx * 16 + ny] then
+              mark[nx * 16 + ny] = true
+              reached = reached + 1
+              stack[#stack + 1] = {nx, ny}
+            end
+          end
+        end
+        assert(reached == 4, 'zona '..zi..' desconexa')
+      end
+    `,
+  },
+  {
+    name: 'zona replicada paga zone_pts uma unica vez (anti-farm)',
+    lua: `
+      srand(33) reset_game() game_state = state_game
+      score = 5
+      local cells = zone_cells[1]
+      for i = 1, 4 do
+        board[cells[i][1]][cells[i][2]] = { zone_to_tile[zone_color[1]] }
+      end
+      check_win_condition()
+      assert(score == 5 + zone_pts, 'zona deveria pagar zone_pts, score='..score)
+      check_win_condition()
+      assert(score == 5 + zone_pts, 'zona completa nao pode pagar duas vezes')
+      board[cells[1][1]][cells[1][2]] = {}
+      check_win_condition()
+      board[cells[1][1]][cells[1][2]] = { zone_to_tile[zone_color[1]] }
+      check_win_condition()
+      assert(score == 5 + zone_pts, 'recompletar zona nao paga de novo (anti-farm)')
+    `,
+  },
+  {
+    name: 'colocar peca sem completar zona nao pontua (fim do 1/3/5 por altura)',
+    lua: `
+      srand(37) reset_game() game_state = state_game
+      local s0 = score
+      hand = { { shape = {{0,0}}, tiles = { zone_to_tile[zones[1][1]] } } }
+      selected_idx = 1
+      place_piece(1, 1)
+      assert(score == s0, 'sem zona completa nao ha pontos, score='..score)
+    `,
+  },
+  {
+    name: 'lixeira que revela o tile certo pode completar e pagar a zona',
+    lua: `
+      srand(41) reset_game() game_state = state_game
+      score = 5
+      local cells = zone_cells[1]
+      local certo = zone_to_tile[zone_color[1]]
+      for i = 1, 4 do
+        board[cells[i][1]][cells[i][2]] = { certo }
+      end
+      -- topo errado por cima do certo na primeira celula
+      add(board[cells[1][1]][cells[1][2]], certo % 4 + 1)
+      check_win_condition()
+      assert(score == 5, 'zona com topo errado nao pode pagar')
+      -- lixeira do jogo: paga 1, remove topo, checa fim de jogo
+      score = score - 1
+      deli(board[cells[1][1]][cells[1][2]])
+      check_win_condition()
+      check_game_over()
+      assert(score == 4 + zone_pts, 'revelar o tile certo deveria pagar a zona')
+    `,
+  },
+  {
     name: 'autoplay joga partidas inteiras e emenda as proximas (frame a frame)',
     lua: `
       srand(12345)

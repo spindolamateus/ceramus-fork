@@ -8,14 +8,17 @@ economia de pontos.
 > código Lua do cartucho (sem `__gfx__`/`__map__`/`__sfx__`). Para jogar,
 > mescle o código no cartucho completo dentro do PICO-8.
 
-## Regras (v1.4)
+## Regras (v1.5)
 
 - Tabuleiro 6×6; cada célula é uma pilha de até 3 tiles.
-- O **modelo** (canto da tela) define a cor alvo de cada célula. O mapeamento
-  cor-do-modelo → tipo-de-tile é a tabela `zone_to_tile` no código.
+- O **modelo** (canto da tela) é particionado em **9 zonas-tetromino** (regiões
+  conexas de 4 células), cada uma de uma cor, destacadas por contorno preto —
+  contorno fica branco quando a zona é replicada. O mapeamento cor-do-modelo →
+  tipo-de-tile é a tabela `zone_to_tile` no código.
 - Mão de até 5 peças (formas I/O/T/S) com tiles de cores aleatórias; rotação livre.
-- **Pontos** (moeda, não objetivo): colocar um tile da cor certa rende
-  1/3/5 pts conforme a altura (nível 1/2/3). Comprar peça custa 1 pt;
+- **Pontos** (moeda, não objetivo): a única renda é **replicar uma zona do
+  modelo no tabuleiro** (as 4 células dela com o topo correto) — paga
+  `zone_pts` pontos, **uma única vez por zona**. Comprar peça custa 1 pt;
   lixeira (apagar o topo de uma pilha) custa 1 pt.
 - **Deck**: começa com 15 peças e **nunca pode chegar a 0** — cada peça
   colocada consome uma reposição, então compre para mantê-lo vivo. Teto: 15.

@@ -3,6 +3,15 @@ board_size = 6
 max_stack = 3
 deck_max = 15 -- teto do deck: comprar nunca passa disso
 
+-- modelo tetromino: o model e' particionado em 9 zonas conexas de 4
+-- celulas (tetrominos). a unica renda do jogo e' replicar uma zona
+-- inteira no board (4 topos corretos) = zone_pts pontos, uma unica vez
+-- por zona. valor calibrado por simulacao (report/modelo-tetromino.md):
+-- com o premio pago 1x, 6 pts reproduz o perfil-alvo (~20% de vitoria
+-- do bot estrategico, derrotas divididas entre deck 0 e travamento)
+zone_count = 9
+zone_pts = 6
+
 -- mapeamento explicito: cor da zona no modelo -> tipo de tile exigido
 -- (indice = valor em zones[x][y], valor = tile que satisfaz a zona)
 -- o sprite do modelo e' sempre 16 + zone_to_tile[...], entao a arte
@@ -61,17 +70,17 @@ end
 -- prepara a partida
 function reset_game()
     board = {}
-    zones = {}
 
-    -- cria o tabuleiro e o modelo (zones)
+    -- cria o tabuleiro
     for x=1,board_size do
         board[x]={}
-        zones[x]={}
         for y=1,board_size do
             board[x][y]={}
-            zones[x][y]=flr(rnd(4))+1
         end
     end
+
+    -- cria o modelo particionado em tetrominos
+    gen_model()
 
     score = 5
     deck_count = 15
@@ -91,6 +100,117 @@ function reset_game()
     prev_z = false
     z_cycled = false
     trash_mode = false
+end
+
+-- ==========================================
+-- modelo tetromino
+-- ==========================================
+
+-- particiona o 6x6 em 9 regioes conexas de 4 celulas (tetrominos livres)
+-- por crescimento de regiao: semeia na primeira celula livre e cresce
+-- pela fronteira ate 4 celulas. se uma zona ficar sem fronteira, tenta
+-- a particao inteira de novo (converge em poucas tentativas no 6x6).
+function gen_partition()
+    local dirs = {{-1,0},{1,0},{0,-1},{0,1}}
+    while true do
+        local grid = {}
+        for x=1,board_size do
+            grid[x] = {}
+            for y=1,board_size do grid[x][y] = 0 end
+        end
+
+        local ok = true
+        for zi=1,zone_count do
+            -- semente: primeira celula livre
+            local sx, sy = nil, nil
+            for x=1,board_size do
+                for y=1,board_size do
+                    if grid[x][y] == 0 and sx == nil then
+                        sx, sy = x, y
+                    end
+                end
+            end
+            if sx == nil then ok = false break end
+
+            grid[sx][sy] = zi
+            local region = {{sx, sy}}
+            while #region < 4 do
+                -- fronteira: celulas livres vizinhas da regiao
+                local frontier, seen = {}, {}
+                for i=1,#region do
+                    for d=1,4 do
+                        local nx = region[i][1] + dirs[d][1]
+                        local ny = region[i][2] + dirs[d][2]
+                        if nx >= 1 and nx <= board_size
+                           and ny >= 1 and ny <= board_size
+                           and grid[nx][ny] == 0 then
+                            local key = nx*16 + ny
+                            if not seen[key] then
+                                seen[key] = true
+                                add(frontier, {nx, ny})
+                            end
+                        end
+                    end
+                end
+                if #frontier == 0 then ok = false break end
+                local pick = frontier[flr(rnd(#frontier))+1]
+                grid[pick[1]][pick[2]] = zi
+                add(region, pick)
+            end
+            if not ok then break end
+        end
+
+        if ok then return grid end
+    end
+end
+
+-- monta o modelo: particao + uma cor por zona
+-- zones[x][y] continua guardando a cor alvo da celula (pontuacao,
+-- vitoria e desenho seguem lendo dela via zone_to_tile)
+function gen_model()
+    zone_grid = gen_partition()
+    zone_color = {}
+    zone_cells = {}
+    zone_done = {}
+    zones = {}
+
+    for zi=1,zone_count do
+        zone_color[zi] = flr(rnd(4)) + 1
+        zone_cells[zi] = {}
+        zone_done[zi] = false
+    end
+
+    for x=1,board_size do
+        zones[x] = {}
+        for y=1,board_size do
+            local zi = zone_grid[x][y]
+            zones[x][y] = zone_color[zi]
+            add(zone_cells[zi], {x, y})
+        end
+    end
+end
+
+-- paga zone_pts na primeira vez que cada zona e' replicada no board
+-- (uma unica vez por zona: recompletar nao paga de novo — evita o farm
+-- de quebrar e recompletar a mesma zona)
+function award_zones()
+    for zi=1,zone_count do
+        if not zone_done[zi] then
+            local done = true
+            local cells = zone_cells[zi]
+            for i=1,#cells do
+                local stack = board[cells[i][1]][cells[i][2]]
+                if #stack == 0 or stack[#stack] ~= zone_to_tile[zone_color[zi]] then
+                    done = false
+                    break
+                end
+            end
+            if done then
+                zone_done[zi] = true
+                score += zone_pts
+            end
+        end
+    end
 end
 
 -- ==========================================
@@ -313,7 +433,7 @@ function draw_game()
     local main_x, main_y = ui.board.x, ui.board.y                   
     local main_gap = ui.board.gap
     
-    -- desenha o modelo (zonas alvo) com contorno
+    -- desenha as celulas do modelo (sem contorno individual)
     for x=1, board_size do
         for y=1, board_size do
             local px = mini_x + (x-1)*mini_gap
@@ -321,9 +441,25 @@ function draw_game()
             local spr_id = 16 + zone_to_tile[zones[x][y]]
             local sx_m = (spr_id % 16) * 8
             local sy_m = flr(spr_id / 16) * 8
-            
-            -- usa a nova funれせれこo sspr_outlined para o modelo
-            sspr_outlined(sx_m, sy_m, 8, 8, px, py, 5, 5, 0)
+
+            sspr(sx_m, sy_m, 8, 8, px, py, 5, 5)
+        end
+    end
+
+    -- contorno dos tetrominos do modelo: linha na borda de cada celula
+    -- cujo vizinho pertence a outra zona (ou e' o limite do tabuleiro).
+    -- preto = zona pendente, branco = zona ja replicada (paga)
+    for x=1, board_size do
+        for y=1, board_size do
+            local zi = zone_grid[x][y]
+            local px = mini_x + (x-1)*mini_gap
+            local py = mini_y + (y-1)*mini_gap
+            local col = zone_done[zi] and 7 or 0
+
+            if x == 1 or zone_grid[x-1][y] ~= zi then line(px, py, px, py+4, col) end
+            if x == board_size or zone_grid[x+1][y] ~= zi then line(px+4, py, px+4, py+4, col) end
+            if y == 1 or zone_grid[x][y-1] ~= zi then line(px, py, px+4, py, col) end
+            if y == board_size or zone_grid[x][y+1] ~= zi then line(px, py+4, px+4, py+4, col) end
         end
     end
 
@@ -473,11 +609,7 @@ end
 
 function place_piece(cx, cy)
     local p = hand[selected_idx]
-    
-    -- pontuacao pela jogada nova
-    local pontos_jogada = get_points_for_placement(cx, cy, p)
-    score += pontos_jogada
-    
+
     -- coloca efetivamente a peca no board
     for i=1, #p.shape do
         local nx = cx + p.shape[i][1]
@@ -551,31 +683,6 @@ function buy_piece_deck()
     end
 end
 
--- novo sistema de pontos: multiplicador por altura + checagem de cor!
-function get_points_for_placement(cx, cy, piece)
-    local points = 0
-    
-    for i=1, #piece.shape do
-        local nx = cx + piece.shape[i][1]
-        local ny = cy + piece.shape[i][2]
-        
-        local current_height = #board[nx][ny]
-        local piece_color = piece.tiles[i]
-        local target_color = zone_to_tile[zones[nx][ny]] -- tile que o 'model' exige aqui
-        
-        -- sれは pontua se a cor da peれせa for igual れき cor do modelo naquela posiれせれこo
-        if piece_color == target_color then
-            -- dれく mais pontos se estiver empilhando mais alto e acertar a cor!
-            if current_height == 0 then points += 1     -- nivel 1 = 1 pt
-            elseif current_height == 1 then points += 3 -- nivel 2 = 3 pts
-            elseif current_height == 2 then points += 5 -- nivel 3 = 5 pts
-            end
-        end
-    end
-    
-    return points 
-end
-
 -- rotaciona uma shape 90 graus sem mexer em estado global
 -- (mesma matematica de rotate_piece, mas devolve uma copia)
 function rotate_shape(shape)
@@ -629,8 +736,12 @@ end
 
 -- vitoria unica: replicar 100% o modelo
 -- (toda celula com pilha e topo igual ao tile exigido pela zona)
+-- chamada apos colocar peca E apos a lixeira — por isso o premio das
+-- zonas e' pago aqui: qualquer acao que possa completar uma zona passa
+-- por esta funcao antes do teste de vitoria
 function check_win_condition()
     if game_won or game_lost then return end
+    award_zones()
     for x=1, board_size do
         for y=1, board_size do
             local stack = board[x][y]

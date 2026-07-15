@@ -1,5 +1,44 @@
 # Changelog
 
+## v1.5 — 2026-07-15
+
+Modelo tetromino + pontuação por zona (proposta do PO), com a calibragem
+mais equilibrada encontrada na simulação (`report/modelo-tetromino.md`).
+
+### Modelo em tetrominos
+
+- O modelo deixa de ser uma cor aleatória por célula: o 6×6 é particionado
+  em **9 zonas conexas de 4 células** (tetrominos livres, mesmo algoritmo
+  do protótipo web antigo), uma cor por zona (`gen_partition`/`gen_model`).
+- Na tela, cada tetromino do modelo é destacado por **contorno preto**;
+  o contorno vira **branco quando a zona é replicada** (feedback do que
+  ainda paga ponto). O contorno individual por célula foi removido.
+
+### Pontuação por zona (única renda do jogo)
+
+- Removidos os pontos por altura/cor (1/3/5) — era essa renda farta que
+  tornava toda pressão econômica inócua e alimentava o farm.
+- **Replicar uma zona** (as 4 células com o topo correto) paga
+  **`zone_pts` = 6 pontos, uma única vez por zona** (`award_zones`,
+  chamada em `check_win_condition` — cobre colocar peça e lixeira).
+- Pagar 1× por zona é deliberado (anti-farm): re-premiar recompletações
+  reabriria o loop quebra-e-recompleta. A calibragem compensa isso:
+  com prêmio único, 6 pts reproduz o perfil-alvo da análise.
+- Vitória (replicar 100% o modelo) e derrotas (travou / deck 0) **não
+  mudam** — a análise mostrou que, com a economia por zona, o deck 0
+  vira o relógio natural do jogo e nenhuma condição extra é necessária.
+
+### Validação
+
+- 17 testes dirigidos (`sim/test.mjs`): partição (9 zonas de 4 células,
+  conexas, cobrindo o tabuleiro), prêmio pago 1× (anti-farm), fim dos
+  pontos por altura, zona completada via lixeira, mais toda a suíte v1.4
+  e o autoplay frame a frame.
+- 60.000 partidas com os critérios de aceite passando; perfil resultante
+  do bot estratégico: **19,7% de vitória**, derrotas 39% deck 0 /
+  41% travado, morrendo a 28/36 do modelo (perto do objetivo).
+  Calibragem: `zone_pts` 4/5/6/7 → 11/17/20/22% de vitória.
+
 ## v1.4 — 2026-07-14
 
 Revisão completa das condições de Vitória e Game Over + simulador headless.
