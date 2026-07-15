@@ -28,16 +28,35 @@ mais equilibrada encontrada na simulação (`report/modelo-tetromino.md`).
   mudam** — a análise mostrou que, com a economia por zona, o deck 0
   vira o relógio natural do jogo e nenhuma condição extra é necessária.
 
+### Combos
+
+- **Peça perfeita**: todos os tiles da peça batendo com o modelo nas
+  células onde ela caiu → arma **+50% (`combo_perfect_pct`) sobre a
+  próxima pontuação**. Não acumula (armar de novo não soma) e é consumido
+  ao pontuar. Feedback na tela: "perfect!" ao armar e o bônus enquanto
+  armado.
+- **Corrente**: completar zona em **jogadas seguidas** paga
+  **+100% (`combo_chain_pct`)** na pontuação da segunda em diante.
+  Comprar peça é uma jogada sem zona e quebra a corrente. O dobro se
+  justifica pela raridade medida: só 28% das partidas do bot têm ao menos
+  uma corrente (0,34 por partida), contra 1,9 peças perfeitas por partida.
+- Os bônus somam (perfeita + corrente = ×2,5) e aplicam sobre o prêmio
+  base da jogada (`n zonas × zone_pts`), com `flr` no resultado.
+- Efeito no equilíbrio (60k partidas): vitória do bot estratégico
+  19,7% → **21,7%** — buff leve que premia habilidade sem mudar o perfil
+  de dificuldade.
+
 ### Validação
 
-- 17 testes dirigidos (`sim/test.mjs`): partição (9 zonas de 4 células,
+- 21 testes dirigidos (`sim/test.mjs`): partição (9 zonas de 4 células,
   conexas, cobrindo o tabuleiro), prêmio pago 1× (anti-farm), fim dos
-  pontos por altura, zona completada via lixeira, mais toda a suíte v1.4
-  e o autoplay frame a frame.
+  pontos por altura, zona completada via lixeira, combos (arma/aplica/
+  consome, não acumula, corrente, compra quebra corrente), mais toda a
+  suíte v1.4 e o autoplay frame a frame.
 - 60.000 partidas com os critérios de aceite passando; perfil resultante
-  do bot estratégico: **19,7% de vitória**, derrotas 39% deck 0 /
-  41% travado, morrendo a 28/36 do modelo (perto do objetivo).
-  Calibragem: `zone_pts` 4/5/6/7 → 11/17/20/22% de vitória.
+  do bot estratégico com combos: **21,7% de vitória**, derrotas 27% deck 0 /
+  51% travado, morrendo a 28/36 do modelo (perto do objetivo).
+  Calibragem do prêmio (sem combos): `zone_pts` 4/5/6/7 → 11/17/20/22%.
 
 ## v1.4 — 2026-07-14
 

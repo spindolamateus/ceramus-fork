@@ -20,6 +20,13 @@ economia de pontos.
   modelo no tabuleiro** (as 4 células dela com o topo correto) — paga
   `zone_pts` pontos, **uma única vez por zona**. Comprar peça custa 1 pt;
   lixeira (apagar o topo de uma pilha) custa 1 pt.
+- **Combos**:
+  - **Peça perfeita** — todos os tiles da peça batendo com o modelo nas
+    células onde ela caiu arma **+50% sobre a próxima pontuação** (não
+    acumula; é consumido ao pontuar).
+  - **Corrente** — completar zona em jogadas seguidas **dobra** a pontuação
+    da segunda em diante (comprar peça quebra a corrente).
+  - Os dois somam: perfeita + corrente = ×2,5 no prêmio da zona.
 - **Deck**: começa com 15 peças e **nunca pode chegar a 0** — cada peça
   colocada consome uma reposição, então compre para mantê-lo vivo. Teto: 15.
 

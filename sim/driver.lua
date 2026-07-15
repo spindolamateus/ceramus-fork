@@ -321,6 +321,8 @@ function run_match(seed, policy)
   end
 
   st.points_earned = st.pts_h0 + st.pts_h1 + st.pts_h2
+  st.combos_perfect = combo_perfect_count or 0 -- v1.5+ (0 no v1.3)
+  st.combos_chain = combo_chain_count or 0
   st.score_end = score
   st.deck_end = deck_count
   st.hand_end = #hand

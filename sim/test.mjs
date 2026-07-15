@@ -205,6 +205,105 @@ const scenarios = [
     `,
   },
   {
+    name: 'combo peca perfeita: arma +50%, aplica na proxima pontuacao e consome',
+    lua: `
+      srand(43) reset_game() game_state = state_game
+      score = 5
+      -- peca 1x1 perfeita numa celula qualquer (nao completa zona)
+      hand = { { shape = {{0,0}}, tiles = { zone_to_tile[zones[1][1]] } } }
+      selected_idx = 1
+      place_piece(1, 1)
+      assert(combo_perfect_armed == true, 'peca perfeita deveria armar o combo')
+      assert(score == 5, 'armar combo nao pontua por si so')
+      -- completa a zona 2 manualmente: premio com +50%
+      local cells = zone_cells[2]
+      for i = 1, 4 do
+        board[cells[i][1]][cells[i][2]] = { zone_to_tile[zone_color[2]] }
+      end
+      local s0 = score
+      check_win_condition()
+      local esperado = flr(zone_pts * (1 + combo_perfect_pct))
+      assert(score == s0 + esperado, 'premio com perfect: esperava +'..esperado..', veio +'..(score - s0))
+      assert(combo_perfect_armed == false, 'combo deve ser consumido ao pontuar')
+    `,
+  },
+  {
+    name: 'combo perfeito nao acumula: duas pecas perfeitas = um bonus so',
+    lua: `
+      srand(47) reset_game() game_state = state_game
+      score = 5
+      for k = 1, 2 do
+        deck_count = 12 -- cada place com mao de 1 peca puxa 5 do deck
+        hand = { { shape = {{0,0}}, tiles = { zone_to_tile[zones[k][k]] } } }
+        selected_idx = 1
+        place_piece(k, k)
+      end
+      assert(combo_perfect_armed == true, 'combo deveria seguir armado')
+      local cells = zone_cells[3]
+      for i = 1, 4 do
+        board[cells[i][1]][cells[i][2]] = { zone_to_tile[zone_color[3]] }
+      end
+      local s0 = score
+      check_win_condition()
+      local esperado = flr(zone_pts * (1 + combo_perfect_pct))
+      assert(score == s0 + esperado, 'bonus nao pode acumular: esperava +'..esperado..', veio +'..(score - s0))
+    `,
+  },
+  {
+    name: 'corrente: zonas em jogadas seguidas pagam o bonus da corrente',
+    lua: `
+      srand(53) reset_game() game_state = state_game
+      score = 20
+      -- jogada 1: peca 1x1 perfeita completa a zona 1 (3 celulas ja prontas)
+      local c1 = zone_cells[1]
+      for i = 2, 4 do
+        board[c1[i][1]][c1[i][2]] = { zone_to_tile[zone_color[1]] }
+      end
+      board[c1[1][1]][c1[1][2]] = {}
+      deck_count = 12 -- cada place com mao de 1 peca puxa 5 do deck
+      hand = { { shape = {{0,0}}, tiles = { zone_to_tile[zone_color[1]] } } }
+      selected_idx = 1
+      local s0 = score
+      place_piece(c1[1][1], c1[1][2])
+      assert(score == s0 + zone_pts, 'primeira zona paga o premio base, veio +'..(score - s0))
+      assert(zones_prev_move == 1, 'corrente deveria estar armada')
+      assert(combo_perfect_armed == true, 'peca 1x1 correta e perfeita: arma para a proxima')
+      -- jogada 2: idem na zona 2 -> base * (1 + perfect 0.5 + corrente 1.0)
+      local c2 = zone_cells[2]
+      for i = 2, 4 do
+        board[c2[i][1]][c2[i][2]] = { zone_to_tile[zone_color[2]] }
+      end
+      board[c2[1][1]][c2[1][2]] = {}
+      deck_count = 12
+      hand = { { shape = {{0,0}}, tiles = { zone_to_tile[zone_color[2]] } } }
+      selected_idx = 1
+      s0 = score
+      place_piece(c2[1][1], c2[1][2])
+      local esperado = flr(zone_pts * (1 + combo_perfect_pct + combo_chain_pct))
+      assert(score == s0 + esperado, 'corrente+perfect: esperava +'..esperado..', veio +'..(score - s0))
+      assert(combo_perfect_count == 1 and combo_chain_count == 1, 'contadores de combo errados')
+    `,
+  },
+  {
+    name: 'comprar quebra a corrente de zonas',
+    lua: `
+      srand(59) reset_game() game_state = state_game
+      score = 20
+      zones_prev_move = 1 -- simula zona completada na jogada anterior
+      deck_count = 10
+      buy_piece_deck()
+      assert(zones_prev_move == 0, 'compra deveria quebrar a corrente')
+      -- completa uma zona agora: paga so o base
+      local cells = zone_cells[4]
+      for i = 1, 4 do
+        board[cells[i][1]][cells[i][2]] = { zone_to_tile[zone_color[4]] }
+      end
+      local s0 = score
+      check_win_condition()
+      assert(score == s0 + zone_pts, 'sem corrente: premio base, veio +'..(score - s0))
+    `,
+  },
+  {
     name: 'lixeira que revela o tile certo pode completar e pagar a zona',
     lua: `
       srand(41) reset_game() game_state = state_game

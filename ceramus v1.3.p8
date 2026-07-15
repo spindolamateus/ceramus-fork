@@ -12,6 +12,16 @@ deck_max = 15 -- teto do deck: comprar nunca passa disso
 zone_count = 9
 zone_pts = 6
 
+-- combos (bonus percentuais sobre a pontuacao de zona):
+-- peca perfeita = todos os tiles da peca batem com o modelo nas celulas
+-- onde ela caiu -> arma +combo_perfect_pct sobre a PROXIMA pontuacao
+-- (nao acumula: armar de novo nao soma; consome ao pontuar)
+combo_perfect_pct = 0.5
+-- corrente = completar zona em jogadas seguidas (comprar quebra a
+-- corrente) -> +combo_chain_pct na pontuacao da segunda em diante.
+-- evento raro na pratica (medido em simulacao), por isso dobra
+combo_chain_pct = 1
+
 -- mapeamento explicito: cor da zona no modelo -> tipo de tile exigido
 -- (indice = valor em zones[x][y], valor = tile que satisfaz a zona)
 -- o sprite do modelo e' sempre 16 + zone_to_tile[...], entao a arte
@@ -91,6 +101,14 @@ function reset_game()
     game_lost = false
     shake_amount = 0
     error_timer = 0 -- novo: controla o piscar vermelho de erro
+
+    -- estado dos combos
+    combo_perfect_armed = false
+    zones_prev_move = 0 -- zonas completadas na jogada anterior (corrente)
+    combo_msg = nil
+    combo_msg_timer = 0
+    combo_perfect_count = 0 -- estatisticas da partida (usadas no simulador)
+    combo_chain_count = 0
 
     hand = {}
     particles = {} -- novo: lista para guardar as particulas da lixeira
@@ -192,8 +210,11 @@ end
 
 -- paga zone_pts na primeira vez que cada zona e' replicada no board
 -- (uma unica vez por zona: recompletar nao paga de novo — evita o farm
--- de quebrar e recompletar a mesma zona)
+-- de quebrar e recompletar a mesma zona).
+-- aplica os combos sobre o premio e devolve quantas zonas completaram
+-- nesta jogada (usado pela corrente).
 function award_zones()
+    local n = 0
     for zi=1,zone_count do
         if not zone_done[zi] then
             local done = true
@@ -207,10 +228,40 @@ function award_zones()
             end
             if done then
                 zone_done[zi] = true
-                score += zone_pts
+                n += 1
             end
         end
     end
+
+    if n > 0 then
+        local base = n * zone_pts
+        local mult = 1
+
+        -- peca perfeita armada: bonus na proxima pontuacao (esta)
+        if combo_perfect_armed then
+            mult += combo_perfect_pct
+            combo_perfect_count += 1
+        end
+        -- corrente: tambem completou zona na jogada anterior
+        if zones_prev_move > 0 then
+            mult += combo_chain_pct
+            combo_chain_count += 1
+        end
+
+        local pts = flr(base * mult)
+        score += pts
+
+        if mult > 1 then
+            combo_msg = "combo! +"..(pts - base)
+            combo_msg_timer = 45
+            sfx(0)
+        end
+    end
+
+    -- consumido ao pontuar (e nao acumula enquanto armado)
+    if n > 0 then combo_perfect_armed = false end
+
+    return n
 end
 
 -- ==========================================
@@ -293,6 +344,7 @@ function update_game()
     if shake_amount < 0 then shake_amount = 0 end
     
     if error_timer > 0 then error_timer -= 1 end
+    if combo_msg_timer > 0 then combo_msg_timer -= 1 end
 
     for p in all(particles) do
         p.x += p.vx
@@ -423,8 +475,15 @@ function draw_game()
     cls(0)
     map(0, 0, 0, 0, 16, 16)
     
-    print("score: "..score, 10, 12, 1) 
+    print("score: "..score, 10, 12, 1)
     print("tiles: "..deck_count, 72, 12, 1)
+
+    -- feedback de combo: aviso recente > bonus armado
+    if combo_msg_timer > 0 and combo_msg then
+        print(combo_msg, 10, 19, 9)
+    elseif combo_perfect_armed then
+        print("+"..(combo_perfect_pct*100).."% next", 10, 19, 9)
+    end
     print("model", 10, 30, 1)
     print("hand", 10, 86, 1)
     
@@ -611,19 +670,36 @@ function place_piece(cx, cy)
     local p = hand[selected_idx]
 
     -- coloca efetivamente a peca no board
+    -- (e ja avalia se a peca foi perfeita: todos os tiles batendo
+    -- com o modelo nas celulas onde cairam)
+    local perfect = true
     for i=1, #p.shape do
         local nx = cx + p.shape[i][1]
         local ny = cy + p.shape[i][2]
         add(board[nx][ny], p.tiles[i])
+        if p.tiles[i] ~= zone_to_tile[zones[nx][ny]] then
+            perfect = false
+        end
     end
-    
+
     deli(hand, selected_idx)
     if selected_idx > #hand then selected_idx = max(1, #hand) end
-    
+
     fill_hand()
-    
+
     shake_amount = 0.5 -- um mini tremor gratificante ao encaixar a peca
     check_win_condition()
+
+    -- peca perfeita arma o bonus para a PROXIMA pontuacao
+    -- (depois do premio desta jogada; armar de novo nao acumula)
+    if perfect and not game_won and not game_lost then
+        if not combo_perfect_armed then
+            combo_msg = "perfect!"
+            combo_msg_timer = 45
+        end
+        combo_perfect_armed = true
+    end
+
     check_game_over()
     sfx(1)
 end
@@ -675,6 +751,7 @@ function buy_piece_deck()
         deck_count += 1
         fill_hand()
         sfx(4)
+        zones_prev_move = 0 -- comprar e' uma jogada sem zona: quebra a corrente
         check_game_over()
     else
         -- sem ponto ou deck no teto
@@ -741,7 +818,8 @@ end
 -- por esta funcao antes do teste de vitoria
 function check_win_condition()
     if game_won or game_lost then return end
-    award_zones()
+    -- premia e registra as zonas desta jogada para a corrente
+    zones_prev_move = award_zones()
     for x=1, board_size do
         for y=1, board_size do
             local stack = board[x][y]
