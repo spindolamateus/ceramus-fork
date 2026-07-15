@@ -189,13 +189,14 @@ function gen_model()
     zone_grid = gen_partition()
     zone_color = {}
     zone_cells = {}
-    zone_done = {}
+    zone_paid = {} -- pagamento e' permanente (1x por partida, anti-farm)
+
     zones = {}
 
     for zi=1,zone_count do
         zone_color[zi] = flr(rnd(4)) + 1
         zone_cells[zi] = {}
-        zone_done[zi] = false
+        zone_paid[zi] = false
     end
 
     for x=1,board_size do
@@ -208,28 +209,32 @@ function gen_model()
     end
 end
 
+-- a zona esta' replicada AGORA no board? (estado vivo — e' isso que o
+-- contorno branco do model mostra; destruir uma peca da zona apaga a
+-- marcacao na hora)
+function zone_complete(zi)
+    local cells = zone_cells[zi]
+    for i=1,#cells do
+        local stack = board[cells[i][1]][cells[i][2]]
+        if #stack == 0 or stack[#stack] ~= zone_to_tile[zone_color[zi]] then
+            return false
+        end
+    end
+    return true
+end
+
 -- paga zone_pts na primeira vez que cada zona e' replicada no board
--- (uma unica vez por zona: recompletar nao paga de novo — evita o farm
--- de quebrar e recompletar a mesma zona).
--- aplica os combos sobre o premio e devolve quantas zonas completaram
+-- (zone_paid e' permanente: recompletar nao paga de novo — evita o farm
+-- de quebrar e recompletar a mesma zona; a marcacao visual, essa sim,
+-- e' viva — ver zone_complete).
+-- aplica os combos sobre o premio e devolve quantas zonas pagaram
 -- nesta jogada (usado pela corrente).
 function award_zones()
     local n = 0
     for zi=1,zone_count do
-        if not zone_done[zi] then
-            local done = true
-            local cells = zone_cells[zi]
-            for i=1,#cells do
-                local stack = board[cells[i][1]][cells[i][2]]
-                if #stack == 0 or stack[#stack] ~= zone_to_tile[zone_color[zi]] then
-                    done = false
-                    break
-                end
-            end
-            if done then
-                zone_done[zi] = true
-                n += 1
-            end
+        if not zone_paid[zi] and zone_complete(zi) then
+            zone_paid[zi] = true
+            n += 1
         end
     end
 
@@ -507,13 +512,20 @@ function draw_game()
 
     -- contorno dos tetrominos do modelo: linha na borda de cada celula
     -- cujo vizinho pertence a outra zona (ou e' o limite do tabuleiro).
-    -- preto = zona pendente, branco = zona ja replicada (paga)
+    -- branco = zona replicada AGORA no board (estado vivo: destruir uma
+    -- peca da zona volta o contorno a preto; o pagamento, esse sim, e'
+    -- uma unica vez — ver zone_paid em award_zones)
+    local zlive = {}
+    for zi=1, zone_count do
+        zlive[zi] = zone_complete(zi)
+    end
+
     for x=1, board_size do
         for y=1, board_size do
             local zi = zone_grid[x][y]
             local px = mini_x + (x-1)*mini_gap
             local py = mini_y + (y-1)*mini_gap
-            local col = zone_done[zi] and 7 or 0
+            local col = zlive[zi] and 7 or 0
 
             if x == 1 or zone_grid[x-1][y] ~= zi then line(px, py, px, py+4, col) end
             if x == board_size or zone_grid[x+1][y] ~= zi then line(px+4, py, px+4, py+4, col) end

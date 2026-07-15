@@ -205,6 +205,32 @@ const scenarios = [
     `,
   },
   {
+    name: 'marcacao da zona no model e viva: quebrar apaga, recompletar reacende sem re-pagar',
+    lua: `
+      srand(61) reset_game() game_state = state_game
+      score = 5
+      local cells = zone_cells[1]
+      local certo = zone_to_tile[zone_color[1]]
+      for i = 1, 4 do
+        board[cells[i][1]][cells[i][2]] = { certo }
+      end
+      check_win_condition()
+      assert(zone_complete(1) == true, 'zona completa deveria marcar no model')
+      assert(zone_paid[1] == true, 'zona completa deveria estar paga')
+      assert(score == 5 + zone_pts, 'primeiro pagamento')
+      -- destruir uma peca da zona: a marcacao apaga NA HORA
+      deli(board[cells[1][1]][cells[1][2]])
+      assert(zone_complete(1) == false, 'quebrou no board -> model nao pode seguir marcando completo')
+      assert(zone_paid[1] == true, 'pagamento e permanente (anti-farm)')
+      -- recompleta: marcacao volta, pagamento nao
+      board[cells[1][1]][cells[1][2]] = { certo }
+      local s0 = score
+      check_win_condition()
+      assert(zone_complete(1) == true, 'recompletou -> model marca de novo')
+      assert(score == s0, 'recompletar nao paga de novo')
+    `,
+  },
+  {
     name: 'combo peca perfeita: arma +50%, aplica na proxima pontuacao e consome',
     lua: `
       srand(43) reset_game() game_state = state_game

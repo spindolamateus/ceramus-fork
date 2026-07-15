@@ -11,8 +11,11 @@ mais equilibrada encontrada na simulação (`report/modelo-tetromino.md`).
   em **9 zonas conexas de 4 células** (tetrominos livres, mesmo algoritmo
   do protótipo web antigo), uma cor por zona (`gen_partition`/`gen_model`).
 - Na tela, cada tetromino do modelo é destacado por **contorno preto**;
-  o contorno vira **branco quando a zona é replicada** (feedback do que
-  ainda paga ponto). O contorno individual por célula foi removido.
+  o contorno vira **branco enquanto a zona está replicada no board** —
+  a marcação é **viva** (`zone_complete`): destruir uma peça da zona
+  apaga o "completo" na hora; recompletar reacende. O pagamento é outra
+  coisa (`zone_paid`, permanente — ver abaixo). O contorno individual
+  por célula foi removido.
 
 ### Pontuação por zona (única renda do jogo)
 
